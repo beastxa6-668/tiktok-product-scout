@@ -1,5 +1,7 @@
 "use client";
-import { useState } from "react";
+import { useState, useEffect, useCallback } from "react";
+
+const FREE_LIMIT = 3;
 
 const LANGS = [
   { value: "zh", label: "🇨🇳 中文" },
@@ -24,8 +26,12 @@ const T: Record<string, Record<string, string>> = {
     analyze: "开始分析 →",
     analyzing: "分析中...",
     report: "📊 分析报告",
-    footer: "AI 驱动 · 每次分析 $1.50 · BeastXA 出品",
+    footer: "AI 驱动 · 每日 3 次免费 · 超出后 $1.50/次 · BeastXA 出品",
     lang: "语言",
+    freeLeft: "今日免费次数剩余",
+    payBtn: "付费分析 $1.50 →",
+    paidSuccess: "✅ 付费成功，正在生成报告...",
+    cancelled: "❌ 付费已取消",
   },
   en: {
     title: "🔍 TikTok Product Scout",
@@ -36,10 +42,29 @@ const T: Record<string, Record<string, string>> = {
     analyze: "Analyze Product →",
     analyzing: "Analyzing...",
     report: "📊 Analysis Report",
-    footer: "Powered by AI · $1.50 per analysis · Built by BeastXA",
+    footer: "Powered by AI · 3 free/day · $1.50/analysis after · Built by BeastXA",
     lang: "Language",
+    freeLeft: "Free analyses left today",
+    payBtn: "Pay & Analyze $1.50 →",
+    paidSuccess: "✅ Payment successful, generating report...",
+    cancelled: "❌ Payment cancelled",
   },
 };
+
+function getTodayKey() {
+  return `scout_uses_${new Date().toISOString().slice(0, 10)}`;
+}
+
+function getUsesToday(): number {
+  if (typeof window === "undefined") return 0;
+  return parseInt(localStorage.getItem(getTodayKey()) || "0", 10);
+}
+
+function incrementUses() {
+  const key = getTodayKey();
+  const cur = parseInt(localStorage.getItem(key) || "0", 10);
+  localStorage.setItem(key, String(cur + 1));
+}
 
 export default function Home() {
   const [lang, setLang] = useState("zh");
@@ -48,10 +73,13 @@ export default function Home() {
   const [report, setReport] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [usesToday, setUsesToday] = useState(0);
   const t = T[lang];
 
-  async function handleAnalyze() {
-    if (!keyword.trim()) return;
+  const freeLeft = Math.max(0, FREE_LIMIT - usesToday);
+  const needsPay = freeLeft <= 0;
+
+  const runAnalysis = useCallback(async (kw: string, mkt: string, ln: string) => {
     setLoading(true);
     setError("");
     setReport("");
@@ -59,7 +87,7 @@ export default function Home() {
       const res = await fetch("/api/analyze", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ keyword: keyword.trim(), market, lang }),
+        body: JSON.stringify({ keyword: kw, market: mkt, lang: ln }),
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({ error: "Request failed" }));
@@ -67,9 +95,62 @@ export default function Home() {
       }
       const data = await res.json();
       setReport(data.report);
+      incrementUses();
+      setUsesToday(getUsesToday());
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : "Unknown error");
     } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    setUsesToday(getUsesToday());
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("paid") === "true") {
+      const kw = params.get("keyword") || "";
+      const mkt = params.get("market") || "us";
+      const ln = params.get("lang") || "zh";
+      if (kw) {
+        setKeyword(kw);
+        setMarket(mkt);
+        setLang(ln);
+        runAnalysis(kw, mkt, ln);
+      }
+      window.history.replaceState({}, "", "/");
+    }
+    if (params.get("cancelled") === "true") {
+      setError(T[lang].cancelled);
+      window.history.replaceState({}, "", "/");
+    }
+  }, [lang, runAnalysis]);
+
+  async function handleAnalyze() {
+    if (!keyword.trim()) return;
+    if (needsPay) {
+      await handlePay();
+      return;
+    }
+    runAnalysis(keyword.trim(), market, lang);
+  }
+
+  async function handlePay() {
+    setLoading(true);
+    setError("");
+    try {
+      const res = await fetch("/api/checkout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ keyword: keyword.trim(), market, lang }),
+      });
+      const data = await res.json();
+      if (data.url) {
+        window.location.href = data.url;
+      } else {
+        throw new Error(data.error || "Checkout failed");
+      }
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : "Checkout error");
       setLoading(false);
     }
   }
@@ -125,12 +206,23 @@ export default function Home() {
               disabled={loading}
             />
           </div>
+
+          <div className="flex items-center justify-between text-sm">
+            <span className={`${freeLeft > 0 ? "text-green-400" : "text-yellow-400"}`}>
+              {t.freeLeft}: {freeLeft}/{FREE_LIMIT}
+            </span>
+          </div>
+
           <button
             onClick={handleAnalyze}
             disabled={loading || !keyword.trim()}
-            className="w-full py-3 bg-blue-600 hover:bg-blue-700 disabled:bg-gray-700 disabled:cursor-not-allowed rounded-xl font-semibold transition-colors"
+            className={`w-full py-3 rounded-xl font-semibold transition-colors ${
+              needsPay
+                ? "bg-yellow-600 hover:bg-yellow-700 disabled:bg-gray-700"
+                : "bg-blue-600 hover:bg-blue-700 disabled:bg-gray-700"
+            } disabled:cursor-not-allowed`}
           >
-            {loading ? t.analyzing : t.analyze}
+            {loading ? t.analyzing : needsPay ? t.payBtn : t.analyze}
           </button>
         </div>
       </div>
