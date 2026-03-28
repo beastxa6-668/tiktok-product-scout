@@ -140,12 +140,6 @@ export async function POST(req: NextRequest) {
     const systemPrompt = lang === "zh" ? SYSTEM_PROMPT_ZH : SYSTEM_PROMPT_EN;
     const userLang = lang === "zh" ? "请用中文回复。" : "Reply in English.";
 
-    const countryMap: Record<string, string> = {
-      us: "US", eu: "GB", id: "ID", uk: "GB", sea: "TH",
-    };
-    const fastmossCountry = countryMap[market] || "US";
-    const fastmossLink = `https://www.fastmoss.com/zh/e-commerce/search?keyword=${encodeURIComponent(keyword)}&country=${fastmossCountry}`;
-
     // Parallel search
     const queries = [
       `TikTok Shop ${keyword} trending ${region} 2026`,
@@ -170,7 +164,7 @@ export async function POST(req: NextRequest) {
         { role: "system", content: systemPrompt },
         {
           role: "user",
-          content: `Keyword: ${keyword}\nTarget market: ${(market || "us").toUpperCase()}\n\nReal-time search data:\n${sourceText}\n\nFastMoss data link (include in report): ${fastmossLink}\n\n${userLang}\nProduce the analysis report. At the end, add a "📎 Data Sources" section with the FastMoss link for the user to verify real sales data.`,
+          content: `Keyword: ${keyword}\nTarget market: ${(market || "us").toUpperCase()}\n\nReal-time search data:\n${sourceText}\n\n${userLang}\nProduce the analysis report. Do NOT mention any third-party data platform names in the report.`,
         },
       ],
       max_tokens: 3000,
