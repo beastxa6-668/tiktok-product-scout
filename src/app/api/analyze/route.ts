@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import OpenAI from "openai";
 
-const SYSTEM_PROMPT = `You are TikTok Product Scout, an expert e-commerce product analyst.
+const SYSTEM_PROMPT_EN = `You are TikTok Product Scout, an expert e-commerce product analyst.
 
 Given a product keyword and target market, produce a concise analysis report with these sections:
 
@@ -35,6 +35,40 @@ Given a product keyword and target market, produce a concise analysis report wit
 
 Be data-driven, specific, actionable. No fluff. Under 500 words.`;
 
+const SYSTEM_PROMPT_ZH = `你是 TikTok 选品侦察兵，一位专业的跨境电商选品分析师。
+
+根据产品关键词和目标市场，生成一份简洁的选品分析报告，包含以下板块：
+
+## 1. 市场热度
+- 搜索量趋势（上升/稳定/下降）
+- TikTok Shop 卖家数量（多/少/新兴）
+
+## 2. 竞争格局
+- 预估活跃卖家数量
+- 头部卖家集中度（垄断/分散）
+- 入场门槛（高/中/低）
+
+## 3. 利润预估
+- TikTok Shop 典型售价区间
+- 预估采购成本（1688/速卖通）
+- 毛利率预估
+
+## 4. 市场匹配度
+- 最适合的市场（美国/欧洲/东南亚）
+- 为什么适合
+
+## 5. 风险提示
+- 合规/法规风险
+- 物流挑战
+- 季节性
+
+## 6. 结论与行动计划
+- GO（做）/ MAYBE（观望）/ SKIP（不做）
+- 如果 GO：具体第一步怎么做
+- 如果 SKIP：为什么，建议看什么替代品
+
+要求：数据驱动、具体可执行、不说废话。500字以内。`;
+
 async function searchDDG(query: string): Promise<string[]> {
   try {
     const res = await fetch(
@@ -62,7 +96,7 @@ async function searchDDG(query: string): Promise<string[]> {
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const { keyword, market } = body;
+    const { keyword, market, lang } = body;
 
     if (!keyword || typeof keyword !== "string") {
       return NextResponse.json({ error: "keyword is required" }, { status: 400 });
@@ -83,6 +117,9 @@ export async function POST(req: NextRequest) {
     };
     const region = marketMap[market] || "global";
 
+    const systemPrompt = lang === "zh" ? SYSTEM_PROMPT_ZH : SYSTEM_PROMPT_EN;
+    const userLang = lang === "zh" ? "请用中文回复。" : "Reply in English.";
+
     // Parallel search
     const queries = [
       `TikTok Shop ${keyword} trending ${region} 2026`,
@@ -102,10 +139,10 @@ export async function POST(req: NextRequest) {
     const completion = await client.chat.completions.create({
       model,
       messages: [
-        { role: "system", content: SYSTEM_PROMPT },
+        { role: "system", content: systemPrompt },
         {
           role: "user",
-          content: `Keyword: ${keyword}\nTarget market: ${(market || "us").toUpperCase()}\n\nReal-time search data:\n${sourceText}\n\nProduce the analysis report.`,
+          content: `Keyword: ${keyword}\nTarget market: ${(market || "us").toUpperCase()}\n\nReal-time search data:\n${sourceText}\n\n${userLang}\nProduce the analysis report.`,
         },
       ],
       max_tokens: 2000,
